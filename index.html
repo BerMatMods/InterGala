@@ -1,0 +1,306 @@
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Celestial Serenade</title>
+<style>
+    body {
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: #000;
+        font-family: 'Inter', sans-serif;
+    }
+    canvas {
+        display: block;
+    }
+    #theme-switcher {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        padding: 10px;
+        background: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-radius: 50px; 
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+        display: flex;
+        gap: 10px;
+        z-index: 10;
+    }
+    #theme-switcher button {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        cursor: pointer;
+        border: 2px solid transparent;
+        padding: 0;
+        background-color: transparent;
+        transition: all 0.3s ease;
+    }
+    #theme-switcher button:hover {
+        transform: scale(1.1);
+    }
+    #theme-switcher button.active {
+        border-color: #ffffff;
+        transform: scale(1.15);
+    }
+    
+    #theme-switcher button::before {
+        content: '';
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+    }
+    button[data-theme="celestial"]::before {
+        background: linear-gradient(45deg, #87CEFA, #4682B4);
+    }
+    button[data-theme="solar"]::before {
+        background: linear-gradient(45deg, #FFD700, #FF6347);
+    }
+    button[data-theme="nebula"]::before {
+        background: linear-gradient(45deg, #DA70D6, #8A2BE2);
+    }
+</style>
+<div id="theme-switcher">
+    <button data-theme="celestial"></button>
+    <button data-theme="solar"></button>
+    <button data-theme="nebula" class="active"></button>
+</div>
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.162.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.162.0/examples/jsm/"
+    }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+camera.position.set(0, 20, 120);
+const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    powerPreference: "high-performance"
+});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.minDistance = 30;
+controls.maxDistance = 200;
+controls.autoRotate = false;
+controls.autoRotateSpeed = 0.1;
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 1.0, 0.6, 0.8);
+bloomPass.threshold = 0.1;
+composer.addPass(bloomPass);
+const themes = {
+    celestial: {
+        shockwave: "#ADD8E6",
+        streamHues: [0.65, 0.6, 0.55, 0.5, 0.7] 
+    },
+    solar: {
+        shockwave: "#FFD700",
+        streamHues: [0.05, 0.08, 0.1, 0.12, 0.03] 
+    },
+    nebula: {
+        shockwave: "#DA70D6",
+        streamHues: [0.8, 0.75, 0.9, 0.85, 0.7] 
+    }
+};
+let currentThemeName = 'nebula'; 
+const clock = new THREE.Clock();
+const sharedUniforms = {
+    uTime: { value: 0 },
+    uClickTime: { value: -1000.0 },
+    uShockwaveColor: { value: new THREE.Color(themes[currentThemeName].shockwave) }
+};
+const particleShader = {
+    vertexShader: `
+        uniform float uTime;
+        uniform float uClickTime;
+        attribute float size;
+        attribute vec3 customColor;
+        attribute float phase;
+        varying vec3 vColor;
+        varying float vShockwaveIntensity;
+        void main() {
+            vColor = customColor;
+            vec3 pos = position;
+            vShockwaveIntensity = 0.0;
+            float timeSinceClick = uTime - uClickTime;
+            if(timeSinceClick > 0.0 && timeSinceClick < 5.0) {
+                float waveSpeed = 50.0;
+                float waveFront = timeSinceClick * waveSpeed;
+                float dist = length(position);
+                float shockwaveThickness = 40.0;
+                float distFromWavefront = abs(dist - waveFront);
+                
+                if(distFromWavefront < shockwaveThickness) {
+                    float waveProfile = smoothstep(shockwaveThickness, 0.0, distFromWavefront);
+                    vShockwaveIntensity = waveProfile;
+                    if (dist > 0.0) {
+                        vec3 direction = normalize(position);
+                        pos += direction * waveProfile * 6.0;
+                    }
+                }
+            }
+            float dist = length(pos.xz);
+            if (dist > 0.0) {
+                float swirlAngle = atan(pos.z, pos.x);
+                float swirlSpeed = 0.5 / (dist * 0.05 + 1.0);
+                swirlAngle += uTime * swirlSpeed;
+                pos.x = cos(swirlAngle) * dist;
+                pos.z = sin(swirlAngle) * dist;
+            }
+            pos.y += sin(uTime * 0.5 + dist * 0.1) * 1.0;
+            vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+            
+            float pulse = 0.9 + 0.1 * sin(uTime * 2.0 + phase);
+            float finalSize = (size * pulse) + vShockwaveIntensity * 2.0;
+            gl_PointSize = finalSize * (350.0 / -mvPosition.z);
+            gl_Position = projectionMatrix * mvPosition;
+        }
+    `,
+    fragmentShader: `
+        uniform vec3 uShockwaveColor;
+        varying vec3 vColor;
+        varying float vShockwaveIntensity;
+        
+        void main() {
+            float dist = length(2.0 * gl_PointCoord - 1.0);
+            if (dist > 1.0) discard;
+            
+            float intensity = exp(-dist * 5.0);
+            vec3 finalColor = mix(vColor, uShockwaveColor, vShockwaveIntensity);
+            
+            gl_FragColor = vec4(finalColor, intensity * 0.8 + vShockwaveIntensity * 0.1);
+        }
+    `
+};
+
+let activeStreams = [];
+function createParticleStream({ pathPoints, particleCount, streamWidth, colorFn, sizeFn }) {
+    const geometry = new THREE.BufferGeometry();
+    const positions = [], colors = [], sizes = [], phases = [];
+    for (let i = 0; i < particleCount; i++) {
+        const pathIndex = Math.floor(Math.random() * pathPoints.length);
+        const pathPoint = pathPoints[pathIndex];
+        const offset = new THREE.Vector3().randomDirection().multiplyScalar(Math.random() * streamWidth);
+        const pos = pathPoint.clone().add(offset);
+        positions.push(pos.x, pos.y, pos.z);
+        const color = colorFn(pos, pathIndex / pathPoints.length);
+        colors.push(color.r, color.g, color.b);
+        sizes.push(sizeFn());
+        phases.push(pathIndex / pathPoints.length * Math.PI * 2);
+    }
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('customColor', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+    geometry.setAttribute('phase', new THREE.Float32BufferAttribute(phases, 1));
+    const material = new THREE.ShaderMaterial({
+        uniforms: sharedUniforms,
+        vertexShader: particleShader.vertexShader,
+        fragmentShader: particleShader.fragmentShader,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+    });
+    
+    const points = new THREE.Points(geometry, material);
+    scene.add(points);
+    return points;
+}
+function createLoxodromePath({ radius, turns, points }) {
+    const path = [];
+    for (let i = 0; i <= points; i++) {
+        const t = i / points;
+        const angle = t * Math.PI;
+        const y = radius * Math.cos(angle);
+        const r = radius * Math.sin(angle);
+        const theta = t * turns * Math.PI * 2;
+        const x = r * Math.cos(theta);
+        const z = r * Math.sin(theta);
+        path.push(new THREE.Vector3(x, y, z));
+    }
+    return path;
+}
+const streamConfigs = [
+    { radius: 25, turns: 3, width: 1.5, count: 12000 },
+    { radius: 35, turns: -4, width: 1.5, count: 12000 },
+    { radius: 45, turns: 2.5, width: 2.0, count: 15000 },
+    { radius: 55, turns: -3.5, width: 2.0, count: 15000 },
+    { radius: 65, turns: 4.5, width: 2.5, count: 18000 },
+];
+function clearStreams() {
+    activeStreams.forEach(stream => {
+        scene.remove(stream);
+        stream.geometry.dispose();
+        stream.material.dispose();
+    });
+    activeStreams = [];
+}
+
+function generateAllStreams(themeName) {
+    const theme = themes[themeName];
+    streamConfigs.forEach((config, index) => {
+        const path = createLoxodromePath({ radius: config.radius, turns: config.turns, points: 2000 });
+        const stream = createParticleStream({
+            pathPoints: path,
+            particleCount: config.count,
+            streamWidth: config.width,
+            colorFn: (pos, t) => new THREE.Color().setHSL(theme.streamHues[index], 0.9, 0.4 + t * 0.4),
+            sizeFn: () => Math.random() * 1.5 + 0.8
+        });
+        activeStreams.push(stream);
+    });
+}
+const themeButtons = document.querySelectorAll('#theme-switcher button');
+
+themeButtons.forEach(button => {
+    button.addEventListener('click', () => {
+        const themeName = button.dataset.theme;
+        if (themeName !== currentThemeName) {
+            currentThemeName = themeName;
+            
+            themeButtons.forEach(btn => btn.classList.remove('active'));
+            button.classList.add('active');
+            sharedUniforms.uShockwaveColor.value.set(themes[currentThemeName].shockwave);
+            
+            clearStreams();
+            generateAllStreams(currentThemeName);
+        }
+    });
+});
+window.addEventListener('click', (event) => {
+    if (event.target.closest('#theme-switcher')) {
+        return;
+    }
+    sharedUniforms.uClickTime.value = clock.getElapsedTime();
+});
+function animate() {
+    requestAnimationFrame(animate);
+    const elapsedTime = clock.getElapsedTime();
+    sharedUniforms.uTime.value = elapsedTime;
+    
+    controls.update();
+    composer.render();
+}
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+});
+
+generateAllStreams(currentThemeName);
+animate();
+</script>
